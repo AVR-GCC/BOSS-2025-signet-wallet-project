@@ -1,13 +1,16 @@
 #![allow(unused)]
-use std::{path::PathBuf, process::Command};
+use std::{error::Error, path::PathBuf, process::Command};
+use num::bigint::{BigInt, Sign};
+use sha2::{Digest, Sha256};
 
 // Provided by administrator
-pub const WALLET_NAME: &str = "wallet_000";
-pub const EXTENDED_PRIVATE_KEY: &str = "tprv8ZgxMBicQKsPfCxvMSGLjZegGFnZn9VZfVdsnEbuzTGdS9aZjvaYpyh7NsxsrAc8LsRQZ2EYaCfkvwNpas8cKUBbptDzadY7c3hUi8i33XJ";
+pub const WALLET_NAME: &str = "wallet_211";
+pub const EXTENDED_PRIVATE_KEY: &str = "tprv8zgxmbicqkspfqp9vohp7n9e3r9yxkcbcrabnjrxyfup6bqxxytgwnpvhsopfaythsxzsfnnsxxc1rvdksqcdrdsfqvo3qkzspc58cwznnl";
 
 #[derive(Debug)]
 pub enum BalanceError {
     MissingCodeCantRun,
+    Base58DecodeError
     // Add relevant error variants for various cases.
 }
 
@@ -39,13 +42,32 @@ impl WalletState {
 fn base58_decode(base58_string: &str) -> Vec<u8> {
     let base58_alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
     // Convert Base58 string to a big integer
+    let mut bigint_value = BigInt::from(0);
+
+    for c in base58_string.chars() {
+        let index = BigInt::from(base58_alphabet.find(c).expect("Base58 decode error"));
+        bigint_value = bigint_value * 58_u32 + index;
+    }
 
     // Convert the integer to bytes
+    let (sign, mut bytes_value) = bigint_value.to_bytes_be();
+    //let (sign, mut bytes_value) = bigint_value.to_bytes_le();
 
     // Chop off the 32 checksum bits and return
+    let (final_value, checksum) = bytes_value.split_at(bytes_value.len() - 4);
+    //let (checksum, final_value) = bytes_value.split_at(4);
 
     // BONUS POINTS: Verify the checksum!
-    unimplemented!("implement the logic")
+    let mut hasher1 = Sha256::new();
+    let mut hasher2 = Sha256::new();
+
+    hasher1.update(final_value);
+    let hash_one = hasher1.finalize();
+    hasher2.update(hash_one);
+    let hash_two = hasher2.finalize();
+    let first_4_bytes = &hash_two[..4];
+    assert_eq!(first_4_bytes, checksum);
+    final_value.to_vec()
 }
 
 // Deserialize the extended pubkey bytes and return a ExKey object
@@ -57,6 +79,7 @@ fn base58_decode(base58_string: &str) -> Vec<u8> {
 // 32 bytes: the chain code
 // 33 bytes: the public key or private key data (serP(K) for public keys, 0x00 || ser256(k) for private keys)
 fn deserialize_key(bytes: &[u8]) -> ExKey {
+    //println!("Got bytes {:?}", bytes);
     unimplemented!("implement the logic")
 }
 
@@ -120,7 +143,10 @@ pub fn recover_wallet_state(
     extended_private_key: &str,
 ) -> Result<WalletState, BalanceError> {
     // Deserialize the provided extended private key
-
+    // 3HUomxKJT72GzhgA8kjbZTvXiYbDPpmNdD
+    base58_decode("3HUomxKJT72GzhgA8kjbZTvXiYbDPpmNdD");
+    // xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi
+    //deserialize_key(b"xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi");
     // Derive the key and chaincode at the path in the descriptor (`84h/1h/0h/0`)
 
     // Get the child key at the derivation path
@@ -148,4 +174,28 @@ pub fn recover_wallet_state(
         private_keys,
         witness_programs,
     })
+}
+
+#[cfg(test)]
+mod test {
+    use super::base58_decode;
+    #[test]
+    fn test_base58_decode() {
+        let test_string = "3HUomxKJT72GzhgA8kjbZTvXiYbDPpmNdD";
+        let result = base58_decode(test_string);
+        assert!(result.is_ok());
+        let decoded = result.unwrap();
+
+        let decoded_string = vec![
+            0x05, 0xad, 0x32, 0xe1, 0x5a, 0x4c, 0x97, 0x4b,
+            0xf2, 0x32, 0x0b, 0x7d, 0xc5, 0xb2, 0x00, 0xc4,
+            0xaa, 0xf7, 0xc8, 0xfa, 0x1a
+        ];
+
+        assert_eq!(decoded, decoded_string);
+
+        // Test invalid input
+        let invalid_string = "0IOl"; // Contains invalid Base58 characters
+        assert!(base58_decode(invalid_string).is_err());
+    }
 }
