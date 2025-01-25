@@ -279,7 +279,6 @@ pub fn recover_wallet_state(
         private_keys.push(private_key.to_vec());
         public_keys.push(public_key);
         let witness_program_string = hex::encode(&witness_program);
-        //println!("wp: {}", witness_program_string);
         witness_program_map.insert(witness_program_string);
         witness_programs.push(witness_program);
     }
@@ -291,7 +290,7 @@ pub fn recover_wallet_state(
 
     let mut utxos: HashMap<String, f64> = HashMap::new();
 
-    for bh in 0..300 {
+    for bh in 0..=300 {
         let block_hash_utf8 = bcli(&format!("getblockhash {}", bh)).expect("Failed to get block hash");
         let block_hash = String::from_utf8(block_hash_utf8).expect("Block hash malformed");
         let block_utf8 = bcli(&format!("getblock {} 2", block_hash.trim())).expect("Failed to get block");
