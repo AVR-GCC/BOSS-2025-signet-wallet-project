@@ -417,7 +417,7 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
     // Create the input from the utxo
     // Reverse the txid hash so it's little-endian
     let pubkey_lookup = wallet_state.get_pubkey_lookup();
-    let public_keys = wallet_state.get_public_keys();
+    let witness_programs = wallet_state.get_witness_programs();
     let inputs = vec![input_from_utxo(&txid, 0)];
     // Compute destination output script and output
     let name_encoded_script_pub_key = vec![0x6a, 0x0a, 0x42, 0x61, 0x72, 0x59, 0x65, 0x68, 0x75, 0x64, 0x61, 0x69];
@@ -427,7 +427,7 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
     // Compute change output script and output
     let amount = 1_000_000 - 1_000;
     let mut public_key_0_script_pub_key = vec![0x00, 0x14];
-    public_key_0_script_pub_key.extend(public_keys[0].clone());
+    public_key_0_script_pub_key.extend(witness_programs[0].clone());
     let output_2 = output_from_options(&public_key_0_script_pub_key, amount);
     let utxo_2 = Utxo { script_pubkey: public_key_0_script_pub_key, amount };
 
@@ -439,13 +439,13 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
         txid,
         index: 0
     };
-    let multisig_script = create_multisig_script(vec![public_keys[0].clone(), public_keys[1].clone()]);
+    let multisig_script = create_multisig_script(vec![witness_programs[0].clone(), witness_programs[1].clone()]);
     let commitment_hash = get_commitment_hash(outpoint, &multisig_script.clone(), amount, output_utxos.clone());
 
     // Sign!
     let privkey_lookup = wallet_state.get_privkey_lookup();
-    let privkey1 = privkey_lookup.get(&public_keys[0]).expect("Private key not found");
-    let privkey2 = privkey_lookup.get(&public_keys[1]).expect("Private key not found");
+    let privkey1 = privkey_lookup.get(&witness_programs[0]).expect("Private key not found");
+    let privkey2 = privkey_lookup.get(&witness_programs[1]).expect("Private key not found");
     let witnesses = vec![get_p2wsh_witness(vec![privkey1, privkey2], commitment_hash)];
 
     // Assemble

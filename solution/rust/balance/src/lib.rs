@@ -50,6 +50,9 @@ impl WalletState {
     pub fn get_utxos(&self) -> HashMap<String, u64> {
         self.utxos.clone()
     }
+    pub fn get_witness_programs(&self) -> Vec<Vec<u8>> {
+        self.witness_programs.clone()
+    }
     pub fn get_public_keys(&self) -> Vec<Vec<u8>> {
         self.public_keys.clone()
     }
