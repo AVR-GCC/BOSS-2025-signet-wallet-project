@@ -64,13 +64,13 @@ fn get_p2wsh_program(script: &[u8], version: Option<u32>) -> Vec<u8> {
 // Given an outpoint, return a serialized transaction input spending it
 // Use hard-coded defaults for sequence and scriptSig
 fn input_from_utxo(txid: &[u8], index: u32) -> Vec<u8> {
+    let reversed_txid = txid.iter().rev();
     let le_index = index.to_le_bytes();
-    let reversed_index = le_index.iter().rev();
     let hardcoded_script_sig = [0x00];// This is to indicate that our script sig is empty because we are using segwit
     let hardcoded_sequence = [0xff; 4];
     let mut res = vec![];
-    res.extend(txid);
-    res.extend(reversed_index);
+    res.extend(reversed_txid);
+    res.extend(le_index);
     res.extend(hardcoded_script_sig);
     res.extend(hardcoded_sequence);
     res
@@ -220,10 +220,10 @@ fn sign(privkey: &[u8; 32], msg: Vec<u8>) -> Vec<u8> {
 // https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki#specification
 fn get_p2wpkh_witness(privkey: &[u8; 32], msg: Vec<u8>) -> Vec<u8> {
     let stack_items = [0x02];
-    let signature_len = [0x47];
     let signature = sign(privkey, msg);
-    let pub_key_len = [0x21];
+    let signature_len = [signature.len() as u8];
     let compressed_public_key = derive_public_key_from_private(privkey);
+    let pub_key_len = [compressed_public_key.len() as u8];
     let mut witness = vec![];
     witness.extend(stack_items);
     witness.extend(signature_len);
@@ -243,9 +243,9 @@ fn get_p2wsh_witness(privs: Vec<&[u8; 32]>, msg: Vec<u8>) -> Vec<u8> {
     let zero_item_size = [0x00];
     let sig1 = sign(privs[0], msg.clone());
     let sig2 = sign(privs[1], msg.clone());
-    let signature_len = sig1.len().to_le_bytes();
+    let signature_len = [sig1.len() as u8];
     let script = create_multisig_script(vec![privs[0].to_vec(), privs[1].to_vec()]);
-    let script_len = script.len().to_le_bytes();
+    let script_len = [script.len() as u8];
     let mut witness = vec![];
     witness.extend(stack_items);
     witness.extend(zero_item_size);
@@ -356,7 +356,6 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
                 txid: decoded_txid.try_into().expect("txid wrong length"),
                 index: parts[0].parse().expect("Malfrom output index"),
             };
-            println!("selected prevout - {}", key);
             break;
         }
     }
@@ -368,17 +367,15 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
 
     // Compute destination output script and output
     let multisig_script = create_multisig_script(vec![public_keys[0].clone(), public_keys[1].clone()]);
-    let output_script_destination = output_from_options(&multisig_script, 1_000_000);
     let output_destination = Utxo {
-        script_pubkey: output_script_destination,
+        script_pubkey: multisig_script,
         amount: 1_000_000
     };
 
     // Compute change output script and output
     let change_amount = utxo.amount - 1_000_000 - 1_000;
-    let output_script_change = output_from_options(&utxo.script_pubkey, change_amount);
     let output_change = Utxo {
-        script_pubkey: output_script_change,
+        script_pubkey: utxo.script_pubkey.clone(),
         amount: change_amount
     };
     let outputs = vec![output_destination.clone(), output_change.clone()];
@@ -386,7 +383,8 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
     let outputs3 = vec![output_destination, output_change];
 
     // Get the message to sign
-    let commitment_hash = get_commitment_hash(outpoint, &utxo.script_pubkey.clone(), utxo.amount, outputs);
+    let script = get_p2wpkh_scriptcode(utxo.clone());
+    let commitment_hash = get_commitment_hash(outpoint, &script, utxo.amount, outputs);
     // Fetch the private key we need to sign with
     let privkey_lookup = wallet_state.get_privkey_lookup();
     let privkey = privkey_lookup.get(&utxo.script_pubkey).expect("Private key not found");
