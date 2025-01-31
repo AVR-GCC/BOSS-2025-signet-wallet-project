@@ -371,8 +371,9 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
 
     // Compute destination output script and output
     let multisig_script = create_multisig_script(vec![public_keys[0].clone(), public_keys[1].clone()]);
+    let script_pubkey = get_p2wsh_program(&multisig_script, Some(0x00));
     let output_destination = Utxo {
-        script_pubkey: multisig_script,
+        script_pubkey,
         amount: AMT
     };
 
