@@ -343,12 +343,13 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
         index: 0,
     };
     for (key, value) in wallet_state.get_utxos().into_iter() {
-        if (value >= 1_001_000) {
+        let sats = (value * 100_000_000.0) as u64;
+        if (sats >= 1_001_000) {
             let pubkey_string = pubkey_lookup.get(&key).expect("Utxo not found");
             let script_pubkey = hex::decode(pubkey_string.clone()).expect("Bad pubkey string");
             utxo = Utxo {
                 script_pubkey: script_pubkey.clone(),
-                amount: value
+                amount: sats
             };
             let parts = key.split('-').collect::<Vec<&str>>();
             let decoded_txid = hex::decode(parts[1]).expect("Malformed txid");

@@ -28,7 +28,7 @@ struct ExKey {
 
 // final wallet state struct
 pub struct WalletState {
-    utxos: HashMap<String, u64>,
+    utxos: HashMap<String, f64>,
     witness_programs: Vec<Vec<u8>>,
     public_keys: Vec<Vec<u8>>,
     private_keys: Vec<Vec<u8>>,
@@ -39,15 +39,14 @@ pub struct WalletState {
 impl WalletState {
     // Given a WalletState find the balance is satoshis
     pub fn balance(&self) -> f64 {
-        let mut sats = 0_u64;
+        let mut bal = 0_f64;
         for (txid, val) in self.utxos.clone().into_iter() {
-            sats += val;
+            bal += val;
         }
-        let balance = sats as f64 / 100_000_000.0; 
-        balance
+        bal 
     }
 
-    pub fn get_utxos(&self) -> HashMap<String, u64> {
+    pub fn get_utxos(&self) -> HashMap<String, f64> {
         self.utxos.clone()
     }
     pub fn get_witness_programs(&self) -> Vec<Vec<u8>> {
@@ -309,7 +308,7 @@ pub fn recover_wallet_state(
     //let mut spending_txs: Vec<Vec<u8>> = vec![];
     //let mut utxos: Vec<(Vec<u8>, u32)> = vec![];
 
-    let mut utxos: HashMap<String, u64> = HashMap::new();
+    let mut utxos: HashMap<String, f64> = HashMap::new();
     let mut pubkey_lookup: HashMap<String, String> = HashMap::new();
 
     for bh in 0..=300 {
@@ -332,9 +331,9 @@ pub fn recover_wallet_state(
                             vout["value"].as_f64()
                         ) {
                             if (witness_program_map.contains(script_str)) {
-                                let sats = (value * 100_000_000.0) as u64;
+                                //let sats = (value * 100_000_000.0) as u64;
                                 let output_identifier = format!("{}-{}", n, txid);
-                                utxos.insert(output_identifier.clone(), sats);
+                                utxos.insert(output_identifier.clone(), value);
                                 pubkey_lookup.insert(output_identifier, script_str.to_string());
                             }
                         }
