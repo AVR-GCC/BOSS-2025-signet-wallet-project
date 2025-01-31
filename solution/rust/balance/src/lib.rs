@@ -28,20 +28,35 @@ struct ExKey {
 
 // final wallet state struct
 pub struct WalletState {
-    utxos: HashMap<String, f64>,
+    utxos: HashMap<String, u64>,
     witness_programs: Vec<Vec<u8>>,
     public_keys: Vec<Vec<u8>>,
     private_keys: Vec<Vec<u8>>,
+    pubkey_lookup: HashMap<String, String>,
+    privkey_lookup: HashMap<Vec<u8>, [u8; 32]>,
 }
 
 impl WalletState {
     // Given a WalletState find the balance is satoshis
-    pub fn balance(&self) -> f64 {
-        let mut bal = 0_f64;
-        for val in self.utxos.clone().into_values() {
+    pub fn balance(&self) -> u64 {
+        let mut bal = 0_u64;
+        for (txid, val) in self.utxos.clone().into_iter() {
             bal += val;
         }
         bal
+    }
+
+    pub fn get_utxos(&self) -> HashMap<String, u64> {
+        self.utxos.clone()
+    }
+    pub fn get_public_keys(&self) -> Vec<Vec<u8>> {
+        self.public_keys.clone()
+    }
+    pub fn get_pubkey_lookup(&self) -> HashMap<String, String> {
+        self.pubkey_lookup.clone()
+    }
+    pub fn get_privkey_lookup(&self) -> HashMap<Vec<u8>, [u8; 32]> {
+        self.privkey_lookup.clone()
     }
 }
 
@@ -104,7 +119,7 @@ fn deserialize_key(bytes: &[u8]) -> ExKey {
 
 // Derive the secp256k1 compressed public key from a given private key
 // BONUS POINTS: Implement ECDSA yourself and multiply you key by the generator point!
-fn derive_public_key_from_private(key: &[u8]) -> Vec<u8> {
+pub fn derive_public_key_from_private(key: &[u8]) -> Vec<u8> {
     let secp = Secp256k1::new();
     let secret_key = SecretKey::from_slice(&key).expect("Bad private key");
     let full_pub_key = PublicKey::from_secret_key(&secp, &secret_key);
@@ -272,12 +287,14 @@ pub fn recover_wallet_state(
     let mut public_keys = vec![];
     let mut witness_programs = vec![];
     let mut witness_program_map: HashSet<String> = HashSet::new();
+    let mut privkey_lookup: HashMap<Vec<u8>, [u8; 32]> = HashMap::new();
     for ck in child_keys.iter() {
         let private_key = ck.key;
         let public_key = derive_public_key_from_private(&private_key);
         let witness_program = get_p2wpkh_program(&public_key);
         private_keys.push(private_key.to_vec());
-        public_keys.push(public_key);
+        public_keys.push(public_key.clone());
+        privkey_lookup.insert(witness_program.clone(), private_key);
         let witness_program_string = hex::encode(&witness_program);
         witness_program_map.insert(witness_program_string);
         witness_programs.push(witness_program);
@@ -288,7 +305,8 @@ pub fn recover_wallet_state(
     //let mut spending_txs: Vec<Vec<u8>> = vec![];
     //let mut utxos: Vec<(Vec<u8>, u32)> = vec![];
 
-    let mut utxos: HashMap<String, f64> = HashMap::new();
+    let mut utxos: HashMap<String, u64> = HashMap::new();
+    let mut pubkey_lookup: HashMap<String, String> = HashMap::new();
 
     for bh in 0..=300 {
         let block_hash_utf8 = bcli(&format!("getblockhash {}", bh)).expect("Failed to get block hash");
@@ -310,8 +328,10 @@ pub fn recover_wallet_state(
                             vout["value"].as_f64()
                         ) {
                             if (witness_program_map.contains(script_str)) {
+                                let sats = (value * 100_000_000.0) as u64;
                                 let output_identifier = format!("{}-{}", n, txid);
-                                utxos.insert(output_identifier, value);
+                                utxos.insert(output_identifier.clone(), sats);
+                                pubkey_lookup.insert(output_identifier, script_str.to_string());
                             }
                         }
                     }
@@ -342,6 +362,8 @@ pub fn recover_wallet_state(
         public_keys,
         private_keys,
         witness_programs,
+        pubkey_lookup,
+        privkey_lookup,
     })
 }
 
