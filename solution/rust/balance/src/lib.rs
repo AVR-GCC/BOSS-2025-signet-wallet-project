@@ -38,12 +38,13 @@ pub struct WalletState {
 
 impl WalletState {
     // Given a WalletState find the balance is satoshis
-    pub fn balance(&self) -> u64 {
-        let mut bal = 0_u64;
+    pub fn balance(&self) -> f64 {
+        let mut sats = 0_u64;
         for (txid, val) in self.utxos.clone().into_iter() {
-            bal += val;
+            sats += val;
         }
-        bal
+        let balance = sats as f64 / 100_000_000.0; 
+        balance
     }
 
     pub fn get_utxos(&self) -> HashMap<String, u64> {
