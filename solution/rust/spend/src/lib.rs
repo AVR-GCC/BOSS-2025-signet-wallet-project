@@ -383,12 +383,10 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
         amount: change_amount
     };
     let outputs = vec![output_destination.clone(), output_change.clone()];
-    let outputs2 = vec![output_destination.clone(), output_change.clone()];
-    let outputs3 = vec![output_destination, output_change];
 
     // Get the message to sign
     let script = get_p2wpkh_scriptcode(utxo.clone());
-    let commitment_hash = get_commitment_hash(outpoint, &script, utxo.amount, outputs);
+    let commitment_hash = get_commitment_hash(outpoint, &script, utxo.amount, outputs.clone());
     // Fetch the private key we need to sign with
     let privkey_lookup = wallet_state.get_privkey_lookup();
     let privkey = privkey_lookup.get(&utxo.script_pubkey).expect("Private key not found");
@@ -399,10 +397,10 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
     // Assemble
     let witness = get_p2wpkh_witness(&privkey, sig);
     let witnesses = vec![witness];
-    let transaction = assemble_transaction(inputs.clone(), outputs2, witnesses);
+    let transaction = assemble_transaction(inputs.clone(), outputs.clone(), witnesses);
 
     // Reserialize without witness data and double-SHA256 to get the txid
-    let txid = get_txid(inputs, outputs3);
+    let txid = get_txid(inputs, outputs);
 
     // For debugging you can use RPC `testmempoolaccept ["<final hex>"]` here
 
