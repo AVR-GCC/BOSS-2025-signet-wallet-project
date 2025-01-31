@@ -331,8 +331,9 @@ fn get_txid(inputs: Vec<Vec<u8>>, outputs: Vec<Utxo>) -> [u8; 32] {
 
 // Spend a p2wpkh utxo to a 2 of 2 multisig p2wsh and return the (txid, transaction) tupple
 pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), SpendError> {
-    // FEE = 1000
-    // AMT = 1000000
+    const FEE: u64 = 1000;
+    const AMT: u64 = 1000000;
+    const SATS_PER_BIT: f64 = 100000000.0;
     // Choose an unspent coin worth more than 0.01 BTC
     let pubkey_lookup = wallet_state.get_pubkey_lookup();
     let public_keys = wallet_state.get_public_keys();
@@ -345,8 +346,8 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
         index: 0,
     };
     for (key, value) in wallet_state.get_utxos().into_iter() {
-        let sats = (value * 100_000_000.0) as u64;
-        if (sats >= 1_001_000) {
+        let sats = (value * SATS_PER_BIT) as u64;
+        if (sats >= AMT + FEE) {
             let pubkey_string = pubkey_lookup.get(&key).expect("Utxo not found");
             let script_pubkey = hex::decode(pubkey_string.clone()).expect("Bad pubkey string");
             utxo = Utxo {
@@ -372,11 +373,11 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
     let multisig_script = create_multisig_script(vec![public_keys[0].clone(), public_keys[1].clone()]);
     let output_destination = Utxo {
         script_pubkey: multisig_script,
-        amount: 1_000_000
+        amount: AMT
     };
 
     // Compute change output script and output
-    let change_amount = utxo.amount - 1_000_000 - 1_000;
+    let change_amount = utxo.amount - AMT - FEE;
     let output_change = Utxo {
         script_pubkey: utxo.script_pubkey.clone(),
         amount: change_amount
