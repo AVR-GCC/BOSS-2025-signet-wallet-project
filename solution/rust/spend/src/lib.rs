@@ -244,7 +244,9 @@ fn get_p2wsh_witness(privs: Vec<&[u8; 32]>, msg: Vec<u8>) -> Vec<u8> {
     let sig1 = sign(privs[0], msg.clone());
     let sig2 = sign(privs[1], msg.clone());
     let signature_len = [sig1.len() as u8];
-    let script = create_multisig_script(vec![privs[0].to_vec(), privs[1].to_vec()]);
+    let compressed_public_key1 = derive_public_key_from_private(privs[0]);
+    let compressed_public_key2 = derive_public_key_from_private(privs[1]);
+    let script = create_multisig_script(vec![compressed_public_key1, compressed_public_key2]);
     let script_len = [script.len() as u8];
     let mut witness = vec![];
     witness.extend(stack_items);
