@@ -291,12 +291,15 @@ pub fn recover_wallet_state(
     let mut witness_programs = vec![];
     let mut witness_program_map: HashSet<String> = HashSet::new();
     let mut privkey_lookup: HashMap<Vec<u8>, [u8; 32]> = HashMap::new();
+    let mut ind = 0;
     for ck in child_keys.iter() {
         let private_key = ck.key;
         let public_key = derive_public_key_from_private(&private_key);
         let witness_program = get_p2wpkh_program(&public_key);
+        //println!("{} {:?}", ind, hex::encode(private_key.clone()));
         private_keys.push(private_key.to_vec());
         public_keys.push(public_key.clone());
+        ind = ind + 1;
         privkey_lookup.insert(witness_program.clone(), private_key);
         let witness_program_string = hex::encode(&witness_program);
         witness_program_map.insert(witness_program_string);

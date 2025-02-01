@@ -2,9 +2,24 @@
 extern crate balance;
 use balance::{WalletState, derive_public_key_from_private};
 use sha2::{Digest, Sha256, Sha512};
+use num::bigint::{BigUint, Sign};
 use ripemd::Ripemd160;
-use secp256k1::{constants, ecdsa::serialized_signature, Keypair, Message, PublicKey, Secp256k1, SecretKey};
-use rand::{rngs::OsRng, seq::IndexedRandom, TryRngCore};
+use k256::{
+    Secp256k1, 
+    ecdsa::{
+        signature::SignerMut,
+        SigningKey,
+        VerifyingKey
+    },
+    elliptic_curve::{
+        sec1::ToEncodedPoint,
+        bigint::Encoding,
+        SecretKey,
+        Curve
+    }
+};
+//use secp256k1::{constants, ecdsa::serialized_signature, Keypair, Message, PublicKey, Secp256k1, SecretKey};
+//use rand::{rngs::OsRng, seq::IndexedRandom, TryRngCore};
 
 #[derive(Debug)]
 pub enum SpendError {
@@ -34,7 +49,7 @@ fn do_sha256(val: &[u8]) -> Vec<u8> {
 // Given 2 compressed public keys as byte arrays, construct
 // a 2-of-2 multisig output script. No length byte prefix is necessary.
 fn create_multisig_script(keys: Vec<Vec<u8>>) -> Vec<u8> {
-    let check_multisig_verify = 0xaf;
+    let check_multisig_verify = 0xae;
     let op2 = 0x52;
     let pub_key_len = 0x21;
     let mut res = vec![];
@@ -64,12 +79,12 @@ fn get_p2wsh_program(script: &[u8], version: Option<u32>) -> Vec<u8> {
 // Given an outpoint, return a serialized transaction input spending it
 // Use hard-coded defaults for sequence and scriptSig
 fn input_from_utxo(txid: &[u8], index: u32) -> Vec<u8> {
-    let reversed_txid = txid.iter().rev();
+    //let reversed_txid = txid.iter().rev();
     let le_index = index.to_le_bytes();
     let hardcoded_script_sig = [0x00];// This is to indicate that our script sig is empty because we are using segwit
-    let hardcoded_sequence = [0xff; 4];
+    let hardcoded_sequence = 0xffffffffu32.to_le_bytes();
     let mut res = vec![];
-    res.extend(reversed_txid);
+    res.extend(txid);
     res.extend(le_index);
     res.extend(hardcoded_script_sig);
     res.extend(hardcoded_sequence);
@@ -79,10 +94,10 @@ fn input_from_utxo(txid: &[u8], index: u32) -> Vec<u8> {
 // Given an output script and value (in satoshis), return a serialized transaction output
 fn output_from_options(script: &[u8], value: u64) -> Vec<u8> {
     let mut res = vec![];
-    let bytes_value = &(value as u64).to_le_bytes();
+    let bytes_value = &value.to_le_bytes();
     res.extend(bytes_value);
-    let script_length = script.len();
-    res.push(script_length as u8);
+    let script_length = script.len() as u8;
+    res.push(script_length);
     res.extend(script);
     res 
 }
@@ -125,31 +140,39 @@ fn get_commitment_hash(
     // Version
     let version = 2_u32.to_le_bytes();
     preimage.extend(version);
+    //println!("version: {:x?}", version);
 
     // All TX input outpoints (only one in our case)
     let mut serialized_outpoint = vec![];
     serialized_outpoint.extend(outpoint.txid);
     serialized_outpoint.extend(outpoint.index.to_le_bytes());
+    //println!("serialized_outpoint: {}", hex::encode(serialized_outpoint.clone()));
     let hash_prevouts = do_sha256(&do_sha256(&serialized_outpoint));
+    //println!("hash_prevouts: {}", hex::encode(hash_prevouts.clone()));
     preimage.extend(hash_prevouts);
 
     // All TX input sequences (only one for us, always default value)
-    let sequence = [0xff; 4];
+    let sequence = 0xffffffff_u32.to_le_bytes();
+    //println!("sequence: {}", hex::encode(sequence.clone()));
     let hash_sequence = do_sha256(&do_sha256(&sequence));
+    //println!("hash_sequence: {}", hex::encode(hash_sequence.clone()));
     preimage.extend(hash_sequence);
 
     // Single outpoint being spent
     preimage.extend(serialized_outpoint);
 
     // Scriptcode (the scriptPubKey in/implied by the output being spent, see BIP 143)
+    //println!("scriptcode: {}", hex::encode(scriptcode));
     preimage.extend(scriptcode);
 
     // Value of output being spent
-    let use_value = (value as u64).to_le_bytes();
+    let use_value = value.to_le_bytes();
+    //println!("use_value {:x?}", use_value);
     preimage.extend(use_value);
 
     // Sequence of output being spent (always default for us)
-    let n_sequence = [0xff; 4];
+    let n_sequence = 0xffffffff_u32.to_le_bytes();
+    //println!("n_sequence: {}", hex::encode(n_sequence));
     preimage.extend(n_sequence);
 
     // All TX outputs
@@ -158,17 +181,22 @@ fn get_commitment_hash(
         let serialized = output_from_options(&utxo.script_pubkey, utxo.amount);
         all_outputs.extend(serialized);
     }
-    let hash_outputs = do_sha256(&do_sha256(&all_outputs));
+    //println!("serialized outputs: {}", hex::encode(all_outputs.clone()));
+    let hash_outputs = do_sha256(&do_sha256(&all_outputs.clone()));
+    //println!("hash_outputs: {}", hex::encode(hash_outputs.clone()));
     preimage.extend(hash_outputs);
 
     // Locktime (always default for us)
-    let lock_time = [0_u8; 4];
+    let lock_time = 0_u32.to_le_bytes();
+    //println!("locktime: {}", hex::encode(lock_time));
     preimage.extend(lock_time);
 
     // SIGHASH_ALL (always default for us)
     let sighash_type = 1_u32.to_le_bytes();
+    //println!("sighash_type: {}", hex::encode(sighash_type));
     preimage.extend(sighash_type);
 
+    //println!("preimage: {}", hex::encode(preimage.clone()));
     do_sha256(&do_sha256(&preimage))
 }
 
@@ -190,28 +218,55 @@ fn get_key_index(utxo: Utxo, programs: Vec<&str>) -> u32 {
 // - Must have the SIGHASH_ALL byte (0x01) appended
 // - Must have a low s value as defined by BIP 62:
 //   https://github.com/bitcoin/bips/blob/master/bip-0062.mediawiki#user-content-Low_S_values_in_signatures
-fn sign(privkey: &[u8; 32], msg: Vec<u8>) -> Vec<u8> {
+//fn sign(privkey: &[u8; 32], msg: Vec<u8>) -> Vec<u8> {
+//    // Keep signing until we produce a signature with "low s value"
+//    // We will have to decode the DER-encoded signature and extract the s value to check it
+//    // Format: 0x30 [total-length] 0x02 [R-length] [R] 0x02 [S-length] [S] [sighash]
+//    let secp = Secp256k1::new();
+//    let secret_key = SecretKey::from_slice(privkey).expect("Bad private key");
+//    let hash = do_sha256(&msg);
+//
+//    let message = Message::from_digest(hash.try_into().expect("Sha malfunctioned"));
+//
+//    let mut original_sig = secp.sign_ecdsa(&message, &secret_key);
+//    original_sig.normalize_s();
+//
+//    let mut vec_sig = original_sig.serialize_der().to_vec();
+//
+//    vec_sig.push(0x01);
+//
+//    vec_sig
+//}
+
+fn sign(privkey: &[u8; 32], msg: &[u8]) -> Vec<u8> {
     // Keep signing until we produce a signature with "low s value"
     // We will have to decode the DER-encoded signature and extract the s value to check it
     // Format: 0x30 [total-length] 0x02 [R-length] [R] 0x02 [S-length] [S] [sighash]
-    let secp = Secp256k1::new();
-    let secret_key = SecretKey::from_slice(privkey).expect("Bad private key");
+    let secret_key = SecretKey::from_bytes(privkey.into()).expect("Bad secret key");
+    let signing_key = SigningKey::from(secret_key);
 
-    //let mut nonce = [0u8; 32];
-    //let mut rng = OsRng;
-    //TryRngCore::try_fill_bytes(&mut rng, &mut nonce);
-    //
-    //let rand_secret_key = SecretKey::from_slice(privkey).expect("Bad nonce");
-    let message = Message::from_digest(do_sha256(&msg).try_into().expect("Sha malfunction"));
+    let (sig, _) = signing_key.sign_prehash_recoverable(msg).expect("Signing failed");
+    let mut der = sig.to_der().as_bytes().to_vec();
 
-    let mut original_sig = secp.sign_ecdsa(&message, &secret_key);
-    original_sig.normalize_s();
+    // Normalize s
+    let r_len = der[3] as usize;
+    let s_offset = 4 + r_len + 1;
+    let s_start = s_offset + 1;
+    let s_len = der[s_offset] as usize;
+    let s_bytes = &der[s_start..s_start + s_len];
+    let s = BigUint::from_bytes_be(s_bytes);
+    let n = BigUint::from_bytes_be(&k256::Secp256k1::ORDER.to_be_bytes());
+    let n_shifted = &n >> 1;
 
-    let mut vec_sig = original_sig.serialize_der().to_vec();
-
-    vec_sig.push(0x01);
-
-    vec_sig
+    if n_shifted < s {
+        let candidate_s = &n - s;
+        let candidate_s_bytes = candidate_s.to_bytes_be();
+        der[s_offset] = candidate_s_bytes.len() as u8;
+        der.splice(s_start..s_start+s_len, candidate_s_bytes);
+        der[1] = der.len() as u8 - 2;
+    }
+    der.push(0x01);
+    der
 }
 
 // Given a private key and transaction commitment hash to sign,
@@ -220,7 +275,7 @@ fn sign(privkey: &[u8; 32], msg: Vec<u8>) -> Vec<u8> {
 // https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki#specification
 fn get_p2wpkh_witness(privkey: &[u8; 32], msg: Vec<u8>) -> Vec<u8> {
     let stack_items = [0x02];
-    let signature = sign(privkey, msg);
+    let signature = sign(privkey, &msg);
     let signature_len = [signature.len() as u8];
     let compressed_public_key = derive_public_key_from_private(privkey);
     let pub_key_len = [compressed_public_key.len() as u8];
@@ -241,8 +296,8 @@ fn get_p2wpkh_witness(privkey: &[u8; 32], msg: Vec<u8>) -> Vec<u8> {
 fn get_p2wsh_witness(privs: Vec<&[u8; 32]>, msg: Vec<u8>) -> Vec<u8> {
     let stack_items = [0x04];
     let zero_item_size = [0x00];
-    let sig1 = sign(privs[0], msg.clone());
-    let sig2 = sign(privs[1], msg.clone());
+    let sig1 = sign(privs[0], &msg.clone());
+    let sig2 = sign(privs[1], &msg.clone());
     let signature_len = [sig1.len() as u8];
     let compressed_public_key1 = derive_public_key_from_private(privs[0]);
     let compressed_public_key2 = derive_public_key_from_private(privs[1]);
@@ -283,7 +338,10 @@ fn assemble_transaction(
         let serialized = output_from_options(&utxo.script_pubkey, utxo.amount);
         serialized_outputs.extend(serialized);
     }
-    let serialized_witnesses = witnesses.into_iter().flatten();
+    let mut serialized_witnesses = vec![];
+    for witness in witnesses {
+        serialized_witnesses.extend(witness);
+    }
     let locktime = 0_u32.to_le_bytes();
     let mut transaction = vec![];
     transaction.extend(version);
@@ -337,50 +395,34 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
     // Choose an unspent coin worth more than 0.01 BTC
     let pubkey_lookup = wallet_state.get_pubkey_lookup();
     let public_keys = wallet_state.get_public_keys();
-    let mut utxo = Utxo {
-        script_pubkey: vec![],
-        amount: 0
-    };
-    let mut outpoint = Outpoint {
-        txid: [0; 32],
-        index: 0,
-    };
-    for (key, value) in wallet_state.get_utxos().into_iter() {
-        let sats = (value * SATS_PER_BIT) as u64;
-        if (sats >= AMT + FEE) {
-            let pubkey_string = pubkey_lookup.get(&key).expect("Utxo not found");
-            let script_pubkey = hex::decode(pubkey_string.clone()).expect("Bad pubkey string");
-            utxo = Utxo {
-                script_pubkey: script_pubkey.clone(),
-                amount: sats
-            };
-            let parts = key.split('-').collect::<Vec<&str>>();
-            let decoded_txid = hex::decode(parts[1]).expect("Malformed txid");
-            outpoint = Outpoint {
-                txid: decoded_txid.try_into().expect("txid wrong length"),
-                index: parts[0].parse().expect("Malfrom output index"),
-            };
-            break;
-        }
-    }
+    let utxos = wallet_state.get_utxos();
+    let (key, value) = utxos.iter() 
+        .find(|(key, value)| (*value * SATS_PER_BIT) as u64 >= AMT + FEE)
+        .expect("No utxo found");
+    let pubkey_string = pubkey_lookup.get(key).expect("Utxo not found");
+    let script_pubkey = hex::decode(pubkey_string.clone()).expect("Bad pubkey string");
+    let parts = key.split('-').collect::<Vec<&str>>();
+    let mut txid_vec = hex::decode(parts[1]).expect("Malformed txid");
+    txid_vec.reverse();
+    let index: u32 = parts[0].parse().expect("Malfrom output index");
+    let amount = (value * SATS_PER_BIT) as u64;
+    let utxo = Utxo { script_pubkey, amount };
+    let outpoint = Outpoint { txid: txid_vec.try_into().expect("Wrong size txid"), index };
 
     // Create the input from the utxo
     // Reverse the txid hash so it's little-endian
     let input = input_from_utxo(&outpoint.txid, outpoint.index);
-    let inputs = vec![input];
+    let inputs = vec![input.clone()];
 
     // Compute destination output script and output
     let multisig_script = create_multisig_script(vec![public_keys[0].clone(), public_keys[1].clone()]);
     let script_pubkey = get_p2wsh_program(&multisig_script, Some(0x00));
-    let output_destination = Utxo {
-        script_pubkey,
-        amount: AMT
-    };
+    let output_destination = Utxo { script_pubkey, amount: AMT };
 
     // Compute change output script and output
     let change_amount = utxo.amount - AMT - FEE;
     let output_change = Utxo {
-        script_pubkey: utxo.script_pubkey.clone(),
+        script_pubkey: utxo.script_pubkey.clone(),// TODO - Maybe use witness program zero
         amount: change_amount
     };
     let outputs = vec![output_destination.clone(), output_change.clone()];
@@ -388,16 +430,14 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
     // Get the message to sign
     let script = get_p2wpkh_scriptcode(utxo.clone());
     let commitment_hash = get_commitment_hash(outpoint, &script, utxo.amount, outputs.clone());
-    // Fetch the private key we need to sign with
     let privkey_lookup = wallet_state.get_privkey_lookup();
     let privkey = privkey_lookup.get(&utxo.script_pubkey).expect("Private key not found");
 
     // Sign!
-    let sig = sign(&privkey, commitment_hash);
+    let witness = get_p2wpkh_witness(&privkey, commitment_hash);
+    let witnesses = vec![witness];
 
     // Assemble
-    let witness = get_p2wpkh_witness(&privkey, sig);
-    let witnesses = vec![witness];
     let transaction = assemble_transaction(inputs.clone(), outputs.clone(), witnesses);
 
     // Reserialize without witness data and double-SHA256 to get the txid
@@ -436,10 +476,7 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
     let output_utxos = vec![utxo_1, utxo_2];
 
     // Get the message to sign
-    let outpoint = Outpoint {
-        txid,
-        index: 0
-    };
+    let outpoint = Outpoint { txid, index: 0 };
     let multisig_script = create_multisig_script(vec![witness_programs[0].clone(), witness_programs[1].clone()]);
     let commitment_hash = get_commitment_hash(outpoint, &multisig_script.clone(), amount, output_utxos.clone());
 
@@ -456,4 +493,52 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
     // For debugging you can use RPC `testmempoolaccept ["<final hex>"]` here
     // return txid final-tx
     Ok(vec![transaction, txid.to_vec()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_get_commitment_hash() {
+        // Example from https://learnmeabitcoin.com/technical/keys/signature/#segwit-algorithm
+        let outpoint = Outpoint {
+            txid: hex::decode("ac4994014aa36b7f53375658ef595b3cb2891e1735fe5b441686f5e53338e76a").unwrap().try_into().unwrap(),
+            index: 1,
+        };
+
+        let scriptcode: [u8; 26] = hex::decode("1976a914aa966f56de599b4094b61aa68a2b3df9e97e9c4888ac").unwrap().try_into().unwrap();
+
+        let value = 30000;
+
+        let outputs = vec![
+            Utxo {
+                amount: 20000,
+                script_pubkey: hex::decode("76a914ce72abfd0e6d9354a660c18f2825eb392f060fdc88ac").unwrap(),
+            }
+        ];
+
+        let result = get_commitment_hash(outpoint, &scriptcode, value, outputs);
+        println!("res {}", hex::encode(result.clone()));
+        let expected = hex::decode("d7b60220e1b9b2c1ab40845118baf515203f7b6f0ad83cbb68d3c89b5b3098a6").unwrap();
+
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn test_get_txid() {
+        // Create test inputs
+        let input1 = hex::decode("3aa815ace3c5751ee6c325d614044ad58c18ed2858a44f9d9f98fbcddad878c10000000000ffffffff").unwrap();
+        let output1 = Utxo {
+            amount: 1068340,
+            script_pubkey: hex::decode("001430cd68883f558464ec7939d9f960956422018f07").unwrap(),
+        };
+
+        let txid = get_txid(vec![input1], vec![output1]);
+
+        // The actual hash value will depend on the exact input/output data
+        // Here we just verify it's 32 bytes and not all zeros
+        assert_eq!(txid.len(), 32);
+        assert_eq!(txid, *hex::decode("1674761a2b5cb6c7ea39ef58483433e8735e732f5d5815c9ef90523a91ed34a6").unwrap());
+    }
 }
