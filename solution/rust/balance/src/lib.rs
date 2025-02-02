@@ -32,7 +32,7 @@ pub struct WalletState {
     witness_programs: Vec<Vec<u8>>,
     public_keys: Vec<Vec<u8>>,
     private_keys: Vec<Vec<u8>>,
-    pubkey_lookup: HashMap<String, String>,
+    script_pubkey_lookup: HashMap<String, String>,
     privkey_lookup: HashMap<Vec<u8>, [u8; 32]>,
 }
 
@@ -55,8 +55,8 @@ impl WalletState {
     pub fn get_public_keys(&self) -> Vec<Vec<u8>> {
         self.public_keys.clone()
     }
-    pub fn get_pubkey_lookup(&self) -> HashMap<String, String> {
-        self.pubkey_lookup.clone()
+    pub fn get_script_pubkey_lookup(&self) -> HashMap<String, String> {
+        self.script_pubkey_lookup.clone()
     }
     pub fn get_privkey_lookup(&self) -> HashMap<Vec<u8>, [u8; 32]> {
         self.privkey_lookup.clone()
@@ -312,7 +312,7 @@ pub fn recover_wallet_state(
     //let mut utxos: Vec<(Vec<u8>, u32)> = vec![];
 
     let mut utxos: HashMap<String, f64> = HashMap::new();
-    let mut pubkey_lookup: HashMap<String, String> = HashMap::new();
+    let mut script_pubkey_lookup: HashMap<String, String> = HashMap::new();
 
     for bh in 0..=300 {
         let block_hash_utf8 = bcli(&format!("getblockhash {}", bh)).expect("Failed to get block hash");
@@ -337,7 +337,7 @@ pub fn recover_wallet_state(
                                 //let sats = (value * 100_000_000.0) as u64;
                                 let output_identifier = format!("{}-{}", n, txid);
                                 utxos.insert(output_identifier.clone(), value);
-                                pubkey_lookup.insert(output_identifier, script_str.to_string());
+                                script_pubkey_lookup.insert(output_identifier, script_str.to_string());
                             }
                         }
                     }
@@ -368,7 +368,7 @@ pub fn recover_wallet_state(
         public_keys,
         private_keys,
         witness_programs,
-        pubkey_lookup,
+        script_pubkey_lookup,
         privkey_lookup,
     })
 }

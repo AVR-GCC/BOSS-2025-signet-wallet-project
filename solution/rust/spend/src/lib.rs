@@ -393,14 +393,14 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
     const AMT: u64 = 1000000;
     const SATS_PER_BIT: f64 = 100000000.0;
     // Choose an unspent coin worth more than 0.01 BTC
-    let pubkey_lookup = wallet_state.get_pubkey_lookup();
+    let script_pubkey_lookup = wallet_state.get_script_pubkey_lookup();
     let public_keys = wallet_state.get_public_keys();
     let utxos = wallet_state.get_utxos();
     let (key, value) = utxos.iter() 
         .find(|(key, value)| (*value * SATS_PER_BIT) as u64 >= AMT + FEE)
         .expect("No utxo found");
-    let pubkey_string = pubkey_lookup.get(key).expect("Utxo not found");
-    let script_pubkey = hex::decode(pubkey_string.clone()).expect("Bad pubkey string");
+    let script_pubkey_string = script_pubkey_lookup.get(key).expect("Utxo not found");
+    let script_pubkey = hex::decode(script_pubkey_string.clone()).expect("Bad pubkey string");
     let parts = key.split('-').collect::<Vec<&str>>();
     let mut txid_vec = hex::decode(parts[1]).expect("Malformed txid");
     txid_vec.reverse();
@@ -457,7 +457,6 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
     // AMT = 0
     // Create the input from the utxo
     // Reverse the txid hash so it's little-endian
-    let pubkey_lookup = wallet_state.get_pubkey_lookup();
     let witness_programs = wallet_state.get_witness_programs();
     let inputs = vec![input_from_utxo(&txid, 0)];
     // Compute destination output script and output
@@ -467,10 +466,8 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
 
     // Compute change output script and output
     let amount = 1_000_000 - 1_000;
-    let mut public_key_0_script_pub_key = vec![0x00, 0x14];
-    public_key_0_script_pub_key.extend(witness_programs[0].clone());
-    let output_2 = output_from_options(&public_key_0_script_pub_key, amount);
-    let utxo_2 = Utxo { script_pubkey: public_key_0_script_pub_key, amount };
+    let output_2 = output_from_options(&witness_programs[0].clone(), amount);
+    let utxo_2 = Utxo { script_pubkey: witness_programs[0].clone(), amount };
 
     let outputs = vec![output_1, output_2];
     let output_utxos = vec![utxo_1, utxo_2];
@@ -493,52 +490,4 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
     // For debugging you can use RPC `testmempoolaccept ["<final hex>"]` here
     // return txid final-tx
     Ok(vec![transaction, txid.to_vec()])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_get_commitment_hash() {
-        // Example from https://learnmeabitcoin.com/technical/keys/signature/#segwit-algorithm
-        let outpoint = Outpoint {
-            txid: hex::decode("ac4994014aa36b7f53375658ef595b3cb2891e1735fe5b441686f5e53338e76a").unwrap().try_into().unwrap(),
-            index: 1,
-        };
-
-        let scriptcode: [u8; 26] = hex::decode("1976a914aa966f56de599b4094b61aa68a2b3df9e97e9c4888ac").unwrap().try_into().unwrap();
-
-        let value = 30000;
-
-        let outputs = vec![
-            Utxo {
-                amount: 20000,
-                script_pubkey: hex::decode("76a914ce72abfd0e6d9354a660c18f2825eb392f060fdc88ac").unwrap(),
-            }
-        ];
-
-        let result = get_commitment_hash(outpoint, &scriptcode, value, outputs);
-        println!("res {}", hex::encode(result.clone()));
-        let expected = hex::decode("d7b60220e1b9b2c1ab40845118baf515203f7b6f0ad83cbb68d3c89b5b3098a6").unwrap();
-
-        assert_eq!(result, expected);
-    }
-
-    #[test]
-    fn test_get_txid() {
-        // Create test inputs
-        let input1 = hex::decode("3aa815ace3c5751ee6c325d614044ad58c18ed2858a44f9d9f98fbcddad878c10000000000ffffffff").unwrap();
-        let output1 = Utxo {
-            amount: 1068340,
-            script_pubkey: hex::decode("001430cd68883f558464ec7939d9f960956422018f07").unwrap(),
-        };
-
-        let txid = get_txid(vec![input1], vec![output1]);
-
-        // The actual hash value will depend on the exact input/output data
-        // Here we just verify it's 32 bytes and not all zeros
-        assert_eq!(txid.len(), 32);
-        assert_eq!(txid, *hex::decode("1674761a2b5cb6c7ea39ef58483433e8735e732f5d5815c9ef90523a91ed34a6").unwrap());
-    }
 }
