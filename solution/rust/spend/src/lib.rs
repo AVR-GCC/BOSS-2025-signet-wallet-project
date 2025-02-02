@@ -18,8 +18,6 @@ use k256::{
         Curve
     }
 };
-//use secp256k1::{constants, ecdsa::serialized_signature, Keypair, Message, PublicKey, Secp256k1, SecretKey};
-//use rand::{rngs::OsRng, seq::IndexedRandom, TryRngCore};
 
 #[derive(Debug)]
 pub enum SpendError {
@@ -451,31 +449,41 @@ pub fn spend_p2wpkh(wallet_state: &WalletState) -> Result<([u8; 32], Vec<u8>), S
 }
 
 // Spend a 2-of-2 multisig p2wsh utxo and return the transaction
-pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec<u8>>, SpendError> {
+pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<([u8; 32], Vec<u8>), SpendError> {
     // COIN_VALUE = 1000000
     // FEE = 1000
     // AMT = 0
+
+    let public_keys = wallet_state.get_public_keys();
+    let witness_programs = wallet_state.get_witness_programs();
     // Create the input from the utxo
     // Reverse the txid hash so it's little-endian
-    let witness_programs = wallet_state.get_witness_programs();
-    let inputs = vec![input_from_utxo(&txid, 0)];
+    let mut le_txid = txid.clone();
+    le_txid.reverse();
+    let inputs = vec![input_from_utxo(&le_txid, 0)];
+
     // Compute destination output script and output
-    let name_encoded_script_pub_key = vec![0x6a, 0x0a, 0x42, 0x61, 0x72, 0x59, 0x65, 0x68, 0x75, 0x64, 0x61, 0x69];
-    let output_1 = output_from_options(&name_encoded_script_pub_key, 0);
-    let utxo_1 = Utxo { script_pubkey: name_encoded_script_pub_key, amount: 0 };
+    let mut name_encoded_script_pub_key = vec![0x6a];
+    let name_encoded = "Bar Yehudai".as_bytes();
+    name_encoded_script_pub_key.extend([name_encoded.len() as u8]);
+    name_encoded_script_pub_key.extend(name_encoded);
+    let output_name_encoded = output_from_options(&name_encoded_script_pub_key, 0);
+    let utxo_name_encoded = Utxo { script_pubkey: name_encoded_script_pub_key, amount: 0 };
 
     // Compute change output script and output
     let amount = 1_000_000 - 1_000;
-    let output_2 = output_from_options(&witness_programs[0].clone(), amount);
-    let utxo_2 = Utxo { script_pubkey: witness_programs[0].clone(), amount };
+    let output_change = output_from_options(&witness_programs[0].clone(), amount);
+    let utxo_change = Utxo { script_pubkey: witness_programs[0].clone(), amount };
 
-    let outputs = vec![output_1, output_2];
-    let output_utxos = vec![utxo_1, utxo_2];
+    let outputs = vec![output_name_encoded, output_change];
+    let output_utxos = vec![utxo_name_encoded, utxo_change];
 
     // Get the message to sign
-    let outpoint = Outpoint { txid, index: 0 };
-    let multisig_script = create_multisig_script(vec![witness_programs[0].clone(), witness_programs[1].clone()]);
-    let commitment_hash = get_commitment_hash(outpoint, &multisig_script.clone(), amount, output_utxos.clone());
+    let outpoint = Outpoint { txid: le_txid, index: 0 };
+    let multisig_script = create_multisig_script(vec![public_keys[0].clone(), public_keys[1].clone()]);
+    let mut multisig_script_with_len = vec![multisig_script.len() as u8];
+    multisig_script_with_len.extend(multisig_script);
+    let commitment_hash = get_commitment_hash(outpoint, &multisig_script_with_len, 1_000_000, output_utxos.clone());
 
     // Sign!
     let privkey_lookup = wallet_state.get_privkey_lookup();
@@ -489,5 +497,5 @@ pub fn spend_p2wsh(wallet_state: &WalletState, txid: [u8; 32]) -> Result<Vec<Vec
     let txid = get_txid(inputs, output_utxos);
     // For debugging you can use RPC `testmempoolaccept ["<final hex>"]` here
     // return txid final-tx
-    Ok(vec![transaction, txid.to_vec()])
+    Ok((txid, transaction))
 }

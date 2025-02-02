@@ -8,9 +8,12 @@ fn main() {
 
     let wallet_state = recover_wallet_state(EXTENDED_PRIVATE_KEY).unwrap();
     let (txid1, tx1) = spend_p2wpkh(&wallet_state).unwrap();
-    println!("{:?}", hex::encode(tx1));
-    println!("{:?}", hex::encode(txid1));
-    let tx2 = spend_p2wsh(&wallet_state, txid1).unwrap();
-    println!("{:?}", hex::encode(tx2[0].clone()));
-    println!("{:?}", hex::encode(tx2[1].clone()));
+    let tx1_hex = hex::encode(tx1);
+    let without_quotes_1 = &tx1_hex[1..tx1_hex.len() - 1];
+    println!("{}", without_quotes_1);
+
+    let (_txid2, tx2) = spend_p2wsh(&wallet_state, txid1).unwrap();
+    let tx2_hex = hex::encode(tx2);
+    let without_quotes_2 = &tx2_hex[1..tx2_hex.len() - 1];
+    println!("{}", without_quotes_2);
 }
