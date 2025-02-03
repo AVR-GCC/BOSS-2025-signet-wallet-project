@@ -144,33 +144,26 @@ fn get_commitment_hash(
     let mut serialized_outpoint = vec![];
     serialized_outpoint.extend(outpoint.txid);
     serialized_outpoint.extend(outpoint.index.to_le_bytes());
-    //println!("serialized_outpoint: {}", hex::encode(serialized_outpoint.clone()));
     let hash_prevouts = do_sha256(&do_sha256(&serialized_outpoint));
-    //println!("hash_prevouts: {}", hex::encode(hash_prevouts.clone()));
     preimage.extend(hash_prevouts);
 
     // All TX input sequences (only one for us, always default value)
     let sequence = 0xffffffff_u32.to_le_bytes();
-    //println!("sequence: {}", hex::encode(sequence.clone()));
     let hash_sequence = do_sha256(&do_sha256(&sequence));
-    //println!("hash_sequence: {}", hex::encode(hash_sequence.clone()));
     preimage.extend(hash_sequence);
 
     // Single outpoint being spent
     preimage.extend(serialized_outpoint);
 
     // Scriptcode (the scriptPubKey in/implied by the output being spent, see BIP 143)
-    //println!("scriptcode: {}", hex::encode(scriptcode));
     preimage.extend(scriptcode);
 
     // Value of output being spent
     let use_value = value.to_le_bytes();
-    //println!("use_value {:x?}", use_value);
     preimage.extend(use_value);
 
     // Sequence of output being spent (always default for us)
     let n_sequence = 0xffffffff_u32.to_le_bytes();
-    //println!("n_sequence: {}", hex::encode(n_sequence));
     preimage.extend(n_sequence);
 
     // All TX outputs
@@ -179,22 +172,17 @@ fn get_commitment_hash(
         let serialized = output_from_options(&utxo.script_pubkey, utxo.amount);
         all_outputs.extend(serialized);
     }
-    //println!("serialized outputs: {}", hex::encode(all_outputs.clone()));
     let hash_outputs = do_sha256(&do_sha256(&all_outputs.clone()));
-    //println!("hash_outputs: {}", hex::encode(hash_outputs.clone()));
     preimage.extend(hash_outputs);
 
     // Locktime (always default for us)
     let lock_time = 0_u32.to_le_bytes();
-    //println!("locktime: {}", hex::encode(lock_time));
     preimage.extend(lock_time);
 
     // SIGHASH_ALL (always default for us)
     let sighash_type = 1_u32.to_le_bytes();
-    //println!("sighash_type: {}", hex::encode(sighash_type));
     preimage.extend(sighash_type);
 
-    //println!("preimage: {}", hex::encode(preimage.clone()));
     do_sha256(&do_sha256(&preimage))
 }
 
